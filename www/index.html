@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>ScanBiz</title>
+<style>
+/* Standalone phone app. Same visual language as the Claude artifact: ink navy, one vermilion accent. System fonts so it works offline. */
+:root {
+  --bg: #eef1f5; --surface: #ffffff; --surface-2: #f6f8fb; --ink: #172033; --muted: #5a6478; --line: #d8dee8;
+  --stamp: #cf3b26; --stamp-ink: #ffffff; --ok: #1d7448; --ok-bg: #e2f3e9; --warn: #8a5300; --warn-bg: #fdf0d3; --crit: #b3261e; --crit-bg: #fbe4e1;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1522; --surface: #171f31; --surface-2: #1c2539; --ink: #e8ecf4; --muted: #9aa5ba; --line: #2b3650; --stamp: #ef5a43; --stamp-ink: #1a0b07;
+    --ok: #6fd19a; --ok-bg: #163527; --warn: #f0b95a; --warn-bg: #3a2c10; --crit: #ff8a80; --crit-bg: #3d1b19; color-scheme: dark; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 400 16px/1.45 var(--font); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.wrap { max-width: 640px; margin: 0 auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; font-weight: 800; color: #1a4e99; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.logo-chip { display: inline-flex; align-items: center; background: #ffffff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+.logo-chip img { height: 24px; width: auto; display: block; }
+@media (prefers-color-scheme: dark) { h1 { color: #8fb4ff; } }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 14px; cursor: pointer; font-weight: 600; min-height: 44px; text-align: center; text-decoration: none; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+.btn.primary { background: var(--stamp); border-color: var(--stamp); color: var(--stamp-ink); }
+.btn.small { min-height: 34px; padding: 4px 10px; font-size: 14px; }
+.btn:disabled { opacity: .5; }
+.banner { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.banner[hidden], .btn[hidden], .pill[hidden] { display: none; }
+.scan { background: var(--surface); border: 2px dashed var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden; }
+.scan.busy::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--stamp); box-shadow: 0 0 12px 2px var(--stamp); animation: scan 1.5s ease-in-out infinite alternate; }
+@keyframes scan { to { transform: translateY(170px); } }
+@media (prefers-reduced-motion: reduce) { .scan.busy::after { animation: none; top: 50%; } }
+.scan h2 { margin: 0; font-size: 18px; }
+.scan p { margin: 0; color: var(--muted); font-size: 14px; }
+.big { min-height: 56px; font-size: 18px; border-radius: 12px; width: 100%; cursor: pointer; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+label.btn:focus-within { outline: 2px solid var(--stamp); outline-offset: 2px; }
+.queue { display: flex; flex-direction: column; gap: 8px; }
+.q { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.q img { width: 44px; height: 30px; object-fit: cover; border-radius: 4px; background: var(--surface-2); }
+.q .t { font-size: 14px; overflow-wrap: anywhere; }
+.q .m { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.pill.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.pill.crit { background: var(--crit-bg); color: var(--crit); border-color: transparent; }
+.pill.live { background: var(--stamp); color: var(--stamp-ink); border-color: transparent; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.count { font-size: 30px; font-weight: 800; color: var(--stamp); font-variant-numeric: tabular-nums; }
+.search { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 11px 12px; }
+.list { display: flex; flex-direction: column; gap: 10px; }
+.lead { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-align: left; width: 100%; }
+.lead.flag { border-left: 4px solid var(--warn); }
+.lead .n { font-weight: 700; font-size: 17px; }
+.lead .c { color: var(--muted); font-size: 14px; }
+.lead .f { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+.lead .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.empty { color: var(--muted); text-align: center; padding: 24px 8px; border: 1px dashed var(--line); border-radius: 14px; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.bar .btn { flex: 1 1 140px; }
+dialog { border: 0; border-radius: 16px; padding: 0; width: min(560px, calc(100% - 24px)); background: var(--surface); color: var(--ink); max-height: calc(100% - 24px); }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+.dlg { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.dlg h2 { margin: 0 0 4px; font-size: 20px; }
+.dlg label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.dlg input { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 11px 10px; font-size: 16px; }
+.dlg .hint { font-size: 13px; color: var(--muted); margin: 0; }
+.dlg .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.dlg .btns .btn { flex: 1 1 100px; }
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 10px; font-size: 14px; max-width: calc(100% - 28px); z-index: 10; }
+.toast[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <span class="logo-chip"><img src="logo.png" alt="ShipGlobal" width="120" height="30"></span>
+      <h1>ScanBiz</h1>
+    </div>
+    <button class="btn small" id="btn-settings" type="button">Settings</button>
+  </div>
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="scan" id="scan" aria-label="Scan a card">
+    <h2 id="scan-title">Scan a business card</h2>
+    <p>One card per photo, flat and well lit.</p>
+    <label class="btn primary big" for="cam">Take photo<input class="sr" type="file" id="cam" accept="image/*" capture="environment"></label>
+    <label class="btn big" style="min-height:48px;font-size:16px" for="gal">From gallery<input class="sr" type="file" id="gal" accept="image/*" multiple></label>
+  </section>
+
+  <div class="queue" id="queue" aria-live="polite"></div>
+
+  <section aria-label="Leads">
+    <div class="head"><span><span class="count" id="count">0</span> <span id="count-lbl">leads</span></span><span class="pill warn" id="pill-check" hidden></span></div>
+    <input class="search" id="search" type="search" placeholder="Search leads" aria-label="Search leads" style="margin:10px 0">
+    <div class="list" id="list"></div>
+  </section>
+
+  <div class="bar">
+    <button class="btn primary" id="btn-sync" type="button" hidden>Sync to Sheet</button>
+    <a class="btn" id="btn-sheet" href="#" target="_blank" rel="noopener" hidden>Open Google Sheet</a>
+    <button class="btn" id="btn-copy" type="button">Copy rows</button>
+  </div>
+</div>
+
+<dialog id="dlg-edit"><form method="dialog" class="dlg" id="form-edit">
+  <h2>Edit lead</h2>
+  <label>Name<input name="name" autocomplete="off"></label>
+  <label>Email<input name="email" inputmode="email" autocapitalize="off" autocomplete="off"></label>
+  <label>Phone (+91)<input name="phone" inputmode="tel" autocomplete="off"></label>
+  <label>Mobile (+91)<input name="mobile" inputmode="tel" autocomplete="off"></label>
+  <label>Company<input name="company" autocomplete="off"></label>
+  <label>Designation<input name="designation" autocomplete="off"></label>
+  <label>Website<input name="website" autocapitalize="off" autocomplete="off"></label>
+  <p class="hint" id="edit-hint">Changes stay on this phone. Rows already sent to the Sheet are not updated; fix those in the Sheet.</p>
+  <div class="btns">
+    <button class="btn primary" value="save" type="submit">Save</button>
+    <button class="btn" value="cancel" type="button" id="edit-cancel">Cancel</button>
+    <button class="btn" value="del" type="button" id="edit-del" style="color:var(--crit)">Delete</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlg-settings"><form method="dialog" class="dlg" id="form-settings">
+  <h2>Settings</h2>
+  <label>Anthropic API key<input name="apiKey" type="password" autocomplete="off" autocapitalize="off" placeholder="sk-ant-..."></label>
+  <label>Model<input name="model" autocomplete="off" autocapitalize="off"></label>
+  <label>Apps Script web app URL<input name="scriptUrl" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/.../exec"></label>
+  <label>Shared secret (same as in the script)<input name="token" type="password" autocomplete="off" autocapitalize="off"></label>
+  <label>Google Sheet link (for the Open button)<input name="sheetUrl" inputmode="url" autocomplete="off" autocapitalize="off"></label>
+  <p class="hint" id="settings-msg">The key and secret are stored only on this phone.</p>
+  <div class="btns">
+    <button class="btn primary" value="save" type="submit">Save</button>
+    <button class="btn" type="button" id="set-test">Test Sheet</button>
+    <button class="btn" type="button" id="set-close">Close</button>
+  </div>
+</form></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k === "class") el.className = v; else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids.flat()) if (kid != null) el.append(kid);
+  return el;
+}
+/* ---------- storage ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("Could not save on this phone: " + e.message); } }
+};
+const DEFAULTS = { apiKey: "", model: "claude-sonnet-5-5", scriptUrl: "", token: "", sheetUrl: "" };
+let settings = { ...DEFAULTS, ...store.get("cl.settings", {}) };
+let leads = store.get("cl.leads", []);
+let queue = [], working = false, editing = null, toastTimer = null, filterQ = "";
+const saveLeads = () => store.set("cl.leads", leads);
+
+/* ---------- cleaning (same rules as the Claude artifact and Python script) ---------- */
+const digits = (s) => String(s || "").replace(/\D/g, "");
+const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/;
+const cleanEmail = (raw) => { const m = String(raw || "").replace(/\s+/g, "").match(EMAIL_RE); return m ? m[0].toLowerCase() : ""; };
+function normIN(raw) {
+  let d = digits(raw); if (!d) return "";
+  if (d.length === 14 && d.startsWith("0091")) d = d.slice(4);
+  else if (d.length === 13 && d.startsWith("091")) d = d.slice(3);
+  else if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  if (d.length !== 10) return "";
+  return /^[6-9]/.test(d) ? "+91 " + d.slice(0, 5) + " " + d.slice(5) : "+91 " + d;
+}
+const isMobile = (n) => { const d = digits(n).slice(-10); return d.length === 10 && /^[6-9]/.test(d); };
+const isEmail = (s) => !!s && new RegExp("^" + EMAIL_RE.source + "$").test(s);
+function reviewOf(l) {
+  const p = [];
+  if (!l.name) p.push("name");
+  if (!isEmail(l.email)) p.push("email");
+  if (l.phone && !/^\+91 \d+/.test(l.phone)) p.push("phone format");
+  if (l.mobile && !/^\+91 \d+/.test(l.mobile)) p.push("mobile format");
+  if (!l.phone && !l.mobile) p.push("no number");
+  return p;
+}
+const newId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function buildLead(raw, source) {
+  const str = (v) => String(v == null ? "" : v).trim();
+  let phone = normIN(raw.phone) || str(raw.phone), mobile = normIN(raw.mobile) || str(raw.mobile);
+  if (phone && !mobile && isMobile(phone)) { mobile = phone; phone = ""; }
+  if (phone && mobile && phone === mobile) phone = "";
+  return { id: newId(), addedAt: Date.now(), synced: false, name: str(raw.name), email: cleanEmail(raw.email), phone, mobile,
+    company: str(raw.company), designation: str(raw.designation), website: str(raw.website).replace(/\/+$/, "").toLowerCase(),
+    address: str(raw.address).replace(/\s*\n\s*/g, ", "), source };
+}
+function findDup(rec) {
+  const m = digits(rec.mobile).slice(-10);
+  return leads.find((l) => (rec.email && l.email && l.email === rec.email) || (m.length === 10 && digits(l.mobile).slice(-10) === m));
+}
+function rowOf(l) {
+  const p = (n) => String(n).padStart(2, "0"), d = new Date(l.addedAt);
+  return [d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()),
+    l.name || "", l.email || "", l.phone || "", l.mobile || "", l.company || "", l.designation || "", l.website || "", l.address || "",
+    reviewOf(l).length ? "Check: " + reviewOf(l).join(", ") : "", l.source || ""];
+}
+
+/* ---------- Claude ---------- */
+const SYSTEM = "You read photographs of business cards for an Indian sales team and return structured contact data. Copy details exactly as printed; never guess or invent a value. If a field is not on the card, return an empty string. Put landline / office numbers in `phone` and mobile / cell / WhatsApp numbers in `mobile`. If a card has several numbers, put the first landline in `phone` and the first mobile in `mobile`. If you cannot tell which is which, treat a 10-digit number starting with 6, 7, 8 or 9 as a mobile. If the image is not a business card, set `is_business_card` to false.";
+const TOOL = { name: "save_contact", description: "Save the contact details read from the business card.",
+  input_schema: { type: "object", properties: { is_business_card: { type: "boolean" }, name: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, mobile: { type: "string" },
+    company: { type: "string" }, designation: { type: "string" }, website: { type: "string" }, address: { type: "string" } }, required: ["is_business_card", "name", "email", "phone", "mobile"] } };
+class AppError extends Error { constructor(msg, fatal) { super(msg); this.fatal = !!fatal; } }
+
+async function toJpegB64(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (e) {
+    bmp = await new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new AppError("Could not open this photo. Try another.")); i.src = u; });
+  }
+  const w = bmp.width || bmp.naturalWidth, ht = bmp.height || bmp.naturalHeight, s = Math.min(1, 1600 / Math.max(w, ht));
+  const c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(ht * s);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+}
+async function extract(file) {
+  if (!settings.apiKey) throw new AppError("Add your Anthropic API key in Settings first.", true);
+  const b64 = await toJpegB64(file);
+  let res;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": settings.apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      body: JSON.stringify({ model: settings.model || DEFAULTS.model, max_tokens: 1024, system: SYSTEM, tools: [TOOL], tool_choice: { type: "tool", name: "save_contact" },
+        messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } }, { type: "text", text: "Extract the contact details from this business card." }] }] })
+    });
+  } catch (e) { throw new AppError("No internet connection. Check your network and retry."); }
+  if (res.status === 401 || res.status === 403) throw new AppError("The API key was rejected. Check it in Settings.", true);
+  if (res.status === 429) throw new AppError("Too many requests or usage limit reached. Wait a bit, then retry.", true);
+  if (!res.ok) { let m = ""; try { m = (await res.json()).error.message; } catch (e) {} throw new AppError("Claude error " + res.status + (m ? ": " + m : "")); }
+  const data = await res.json();
+  const block = (data.content || []).find((b) => b.type === "tool_use");
+  if (!block) throw new AppError("Claude returned nothing readable. Retry.");
+  return block.input;
+}
+
+/* ---------- Google Sheet (Apps Script web app) ---------- */
+const sheetReady = () => !!(settings.scriptUrl && settings.token);
+async function postRows(list) {
+  let res;
+  try {
+    res = await fetch(settings.scriptUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token: settings.token, rows: list.map(rowOf) }) });
+  } catch (e) { throw new AppError("Could not reach the Sheet script. Check the internet and the URL."); }
+  let j = null; try { j = await res.json(); } catch (e) {}
+  if (!j) throw new AppError("The Sheet script did not answer correctly. Redeploy it as a web app for Anyone.");
+  if (!j.ok) throw new AppError(j.error === "bad token" ? "Wrong shared secret for the Sheet script." : "Sheet script error: " + j.error);
+  return j;
+}
+const unsynced = () => leads.filter((l) => !l.synced && (l.name || l.email || l.phone || l.mobile));
+async function syncAll() {
+  const list = unsynced().reverse(); if (!list.length || !sheetReady()) return;
+  $("#btn-sync").disabled = true;
+  try { const j = await postRows(list); list.forEach((l) => (l.synced = true)); saveLeads(); toast("Sheet updated: " + j.added + " added" + (j.duplicates ? ", " + j.duplicates + " already there" : "") + "."); banner(""); }
+  catch (e) { banner(e.message); }
+  $("#btn-sync").disabled = false; render();
+}
+
+/* ---------- queue ---------- */
+async function readCard(it) {
+  it.status = "reading"; renderQueue();
+  try {
+    const raw = await extract(it.file);
+    if (raw.is_business_card === false) { it.status = "skip"; it.msg = "Not a business card"; return; }
+    const lead = buildLead(raw, it.file.name || "camera.jpg");
+    const dup = findDup(lead);
+    if (dup) { it.status = "dup"; it.msg = "Already saved" + (dup.name ? " as " + dup.name : ""); return; }
+    leads.unshift(lead); saveLeads();
+    const flags = reviewOf(lead);
+    it.status = flags.length ? "check" : "ok";
+    it.msg = (lead.name || "Unnamed card") + (flags.length ? " · check " + flags.join(", ") : "");
+    if (sheetReady()) {
+      try { const j = await postRows([lead]); lead.synced = true; saveLeads(); it.msg += j.duplicates ? " · already in Sheet" : " · in Sheet"; }
+      catch (e) { it.status = "check"; it.msg += " · not in Sheet yet"; banner(e.message); }
+    }
+  } catch (e) { it.status = "fail"; it.msg = e.message || "Something went wrong."; it.fatal = !!e.fatal; }
+}
+async function pump() {
+  if (working) return; working = true; renderQueue();
+  for (;;) {
+    const next = queue.find((q) => q.status === "queued"); if (!next) break;
+    await readCard(next); render();
+    if (next.status === "fail" && next.fatal) break;
+  }
+  working = false; renderQueue(); render();
+}
+function addFiles(files) {
+  for (const f of [...files]) if (f.type.startsWith("image/") || !f.type) queue.push({ id: newId(), file: f, url: URL.createObjectURL(f), status: "queued", msg: "" });
+  if (queue.some((q) => q.status === "queued")) pump();
+}
+
+/* ---------- render ---------- */
+function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4500); }
+function banner(m) { const b = $("#banner"); b.textContent = m || ""; b.hidden = !m; }
+function renderQueue() {
+  $("#scan").classList.toggle("busy", working);
+  $("#scan-title").textContent = working ? "Reading cards…" : "Scan a business card";
+  const box = $("#queue"); box.replaceChildren();
+  const label = { queued: ["Waiting", ""], reading: ["Reading", "live"], ok: ["Added", "ok"], check: ["Added", "warn"], dup: ["Duplicate", ""], skip: ["Skipped", ""], fail: ["Failed", "crit"] };
+  for (const it of [...queue].reverse().slice(0, 6)) {
+    const l = label[it.status];
+    box.append(h("div", { class: "q" }, h("img", { src: it.url, alt: "" }),
+      h("div", {}, h("div", { class: "t", text: it.msg || it.file.name || "Photo" }), it.status === "fail" ? h("div", { class: "m", text: "Tap Retry after fixing the problem" }) : null),
+      h("div", { style: "display:flex;gap:6px;align-items:center" }, h("span", { class: "pill " + l[1], text: l[0] }),
+        it.status === "fail" ? h("button", { class: "btn small", type: "button", text: "Retry", onclick: () => { it.status = "queued"; it.msg = ""; pump(); } }) : null)));
+  }
+}
+function render() {
+  $("#count").textContent = String(leads.length); $("#count-lbl").textContent = leads.length === 1 ? "lead" : "leads";
+  const n = leads.filter((l) => reviewOf(l).length).length, pc = $("#pill-check"); pc.hidden = !n; pc.textContent = n + " to check";
+  const u = sheetReady() ? unsynced().length : 0, sb = $("#btn-sync"); sb.hidden = !u; sb.textContent = "Sync " + u + " to Sheet";
+  const sh = $("#btn-sheet"); sh.hidden = !settings.sheetUrl; if (settings.sheetUrl) sh.href = settings.sheetUrl;
+  $("#btn-copy").disabled = !leads.length;
+  const box = $("#list"); box.replaceChildren();
+  const q = filterQ.trim().toLowerCase();
+  const rows = leads.filter((l) => !q || [l.name, l.email, l.phone, l.mobile, l.company, l.designation].some((v) => String(v || "").toLowerCase().includes(q)));
+  if (!leads.length) { box.append(h("div", { class: "empty", text: "No cards yet. Tap Take photo to scan your first one." })); return; }
+  if (!rows.length) { box.append(h("div", { class: "empty", text: "No leads match this search." })); return; }
+  for (const l of rows) {
+    const fl = reviewOf(l);
+    box.append(h("button", { class: "lead" + (fl.length ? " flag" : ""), type: "button", onclick: () => openEdit(l) },
+      h("div", { class: "n", text: l.name || "No name" }),
+      (l.company || l.designation) ? h("div", { class: "c", text: [l.company, l.designation].filter(Boolean).join(" · ") }) : null,
+      l.email ? h("div", { class: "f", text: l.email }) : null,
+      l.mobile ? h("div", { class: "f", text: "M " + l.mobile }) : null,
+      l.phone ? h("div", { class: "f", text: "P " + l.phone }) : null,
+      h("div", { class: "row" }, fl.length ? h("span", { class: "pill warn", text: "Check: " + fl.join(", ") }) : null,
+        sheetReady() ? h("span", { class: "pill " + (l.synced ? "ok" : ""), text: l.synced ? "In Sheet" : "Not in Sheet" }) : null)));
+  }
+}
+
+/* ---------- dialogs ---------- */
+function openEdit(l) {
+  editing = l; const f = $("#form-edit");
+  for (const k of ["name", "email", "phone", "mobile", "company", "designation", "website"]) f.elements[k].value = l[k] || "";
+  $("#dlg-edit").showModal();
+}
+$("#form-edit").addEventListener("submit", (e) => {
+  if (!editing) return; const f = e.target;
+  const v = (k) => f.elements[k].value.trim();
+  editing.name = v("name"); editing.email = cleanEmail(v("email")) || v("email").toLowerCase();
+  editing.phone = normIN(v("phone")) || v("phone"); editing.mobile = normIN(v("mobile")) || v("mobile");
+  editing.company = v("company"); editing.designation = v("designation"); editing.website = v("website").replace(/\/+$/, "").toLowerCase();
+  saveLeads(); editing = null; render();
+});
+$("#edit-cancel").addEventListener("click", () => { editing = null; $("#dlg-edit").close(); });
+$("#edit-del").addEventListener("click", () => { if (!editing) return; const g = editing; leads = leads.filter((x) => x.id !== g.id); saveLeads(); editing = null; $("#dlg-edit").close(); render(); toast("Removed " + (g.name || "lead") + " from this phone. Any Sheet row stays."); });
+$("#btn-settings").addEventListener("click", () => { const f = $("#form-settings"); for (const k of Object.keys(DEFAULTS)) f.elements[k].value = settings[k] || ""; $("#settings-msg").textContent = "The key and secret are stored only on this phone."; $("#dlg-settings").showModal(); });
+$("#form-settings").addEventListener("submit", (e) => {
+  const f = e.target; for (const k of Object.keys(DEFAULTS)) settings[k] = f.elements[k].value.trim();
+  if (!settings.model) settings.model = DEFAULTS.model;
+  store.set("cl.settings", settings); setupBanner(); render();
+});
+$("#set-close").addEventListener("click", () => $("#dlg-settings").close());
+$("#set-test").addEventListener("click", async () => {
+  const f = $("#form-settings"), msg = $("#settings-msg"), url = f.elements.scriptUrl.value.trim(), tok = f.elements.token.value.trim();
+  if (!url || !tok) { msg.textContent = "Fill in the Apps Script URL and the shared secret first."; return; }
+  msg.textContent = "Testing…";
+  try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(tok)); const j = await r.json(); msg.textContent = j.ok ? "Connected to sheet tab: " + j.sheet : "Script says: " + j.error; }
+  catch (e) { msg.textContent = "Could not reach the script. Check the URL and that it is deployed for Anyone."; }
+});
+
+/* ---------- wiring ---------- */
+for (const id of ["#cam", "#gal"]) $(id).addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("#search").addEventListener("input", (e) => { filterQ = e.target.value; render(); });
+$("#btn-sync").addEventListener("click", syncAll);
+$("#btn-copy").addEventListener("click", async () => {
+  const head = ["Added On", "Name", "Email", "Phone (+91)", "Mobile (+91)", "Company", "Designation", "Website", "Address", "Needs Review", "Source File"];
+  const tsv = [head, ...[...leads].reverse().map(rowOf)].map((r) => r.map((v) => String(v).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+  try { await navigator.clipboard.writeText(tsv); toast("Copied " + leads.length + " rows. Paste into Sheets or Excel."); } catch (e) { toast("Copy was blocked on this phone."); }
+});
+function setupBanner() {
+  if (!settings.apiKey) banner("Add your Anthropic API key in Settings to start scanning.");
+  else if (!sheetReady()) banner("Sheet not connected yet. Cards are saved on this phone; add the Apps Script URL in Settings to send them to your Google Sheet.");
+  else banner("");
+}
+setupBanner(); renderQueue(); render();
+</script>
+</body>
+</html>
