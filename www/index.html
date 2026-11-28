@@ -93,54 +93,32 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 
   <section class="scan" id="scan" aria-label="Scan a card">
     <h2 id="scan-title">Scan a business card</h2>
-    <p>One card per photo, flat and well lit.</p>
+    <p>One card per photo, flat and well lit. The photo goes straight to your Google Sheet.</p>
     <label class="btn primary big" for="cam">Take photo<input class="sr" type="file" id="cam" accept="image/*" capture="environment"></label>
     <label class="btn big" style="min-height:48px;font-size:16px" for="gal">From gallery<input class="sr" type="file" id="gal" accept="image/*" multiple></label>
   </section>
 
   <div class="queue" id="queue" aria-live="polite"></div>
 
-  <section aria-label="Leads">
-    <div class="head"><span><span class="count" id="count">0</span> <span id="count-lbl">leads</span></span><span class="pill warn" id="pill-check" hidden></span></div>
-    <input class="search" id="search" type="search" placeholder="Search leads" aria-label="Search leads" style="margin:10px 0">
-    <div class="list" id="list"></div>
+  <section aria-label="Sent cards">
+    <div class="head"><span><span class="count" id="count">0</span> <span id="count-lbl">cards sent</span></span><span class="pill warn" id="pill-check" hidden></span></div>
+    <div class="list" id="list" style="margin-top:10px"></div>
   </section>
 
   <div class="bar">
-    <button class="btn primary" id="btn-sync" type="button" hidden>Sync to Sheet</button>
-    <a class="btn" id="btn-sheet" href="#" target="_blank" rel="noopener" hidden>Open Google Sheet</a>
-    <button class="btn" id="btn-copy" type="button">Copy rows</button>
+    <a class="btn primary" id="btn-sheet" href="#" target="_blank" rel="noopener" hidden>Open Google Sheet</a>
   </div>
 </div>
 
-<dialog id="dlg-edit"><form method="dialog" class="dlg" id="form-edit">
-  <h2>Edit lead</h2>
-  <label>Name<input name="name" autocomplete="off"></label>
-  <label>Email<input name="email" inputmode="email" autocapitalize="off" autocomplete="off"></label>
-  <label>Phone (+91)<input name="phone" inputmode="tel" autocomplete="off"></label>
-  <label>Mobile (+91)<input name="mobile" inputmode="tel" autocomplete="off"></label>
-  <label>Company<input name="company" autocomplete="off"></label>
-  <label>Designation<input name="designation" autocomplete="off"></label>
-  <label>Website<input name="website" autocapitalize="off" autocomplete="off"></label>
-  <p class="hint" id="edit-hint">Changes stay on this phone. Rows already sent to the Sheet are not updated; fix those in the Sheet.</p>
-  <div class="btns">
-    <button class="btn primary" value="save" type="submit">Save</button>
-    <button class="btn" value="cancel" type="button" id="edit-cancel">Cancel</button>
-    <button class="btn" value="del" type="button" id="edit-del" style="color:var(--crit)">Delete</button>
-  </div>
-</form></dialog>
-
 <dialog id="dlg-settings"><form method="dialog" class="dlg" id="form-settings">
   <h2>Settings</h2>
-  <label>Anthropic API key<input name="apiKey" type="password" autocomplete="off" autocapitalize="off" placeholder="sk-ant-..."></label>
-  <label>Model<input name="model" autocomplete="off" autocapitalize="off"></label>
-  <label>Apps Script web app URL<input name="scriptUrl" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/.../exec"></label>
+  <label>Google Apps Script web app URL<input name="scriptUrl" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/.../exec"></label>
   <label>Shared secret (same as in the script)<input name="token" type="password" autocomplete="off" autocapitalize="off"></label>
   <label>Google Sheet link (for the Open button)<input name="sheetUrl" inputmode="url" autocomplete="off" autocapitalize="off"></label>
-  <p class="hint" id="settings-msg">The key and secret are stored only on this phone.</p>
+  <p class="hint" id="settings-msg">Stored only on this phone. No API key is needed.</p>
   <div class="btns">
     <button class="btn primary" value="save" type="submit">Save</button>
-    <button class="btn" type="button" id="set-test">Test Sheet</button>
+    <button class="btn" type="button" id="set-test">Test connection</button>
     <button class="btn" type="button" id="set-close">Close</button>
   </div>
 </form></dialog>
@@ -162,143 +140,60 @@ function h(tag, props, ...kids) {
 /* ---------- storage ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("Could not save on this phone: " + e.message); } }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked: the Sheet is the real record */ } }
 };
-const DEFAULTS = { apiKey: "", model: "claude-sonnet-5-5", scriptUrl: "", token: "", sheetUrl: "" };
-let settings = { ...DEFAULTS, ...store.get("cl.settings", {}) };
-let leads = store.get("cl.leads", []);
-let queue = [], working = false, editing = null, toastTimer = null, filterQ = "";
-const saveLeads = () => store.set("cl.leads", leads);
-
-/* ---------- cleaning (same rules as the Claude artifact and Python script) ---------- */
-const digits = (s) => String(s || "").replace(/\D/g, "");
-const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/;
-const cleanEmail = (raw) => { const m = String(raw || "").replace(/\s+/g, "").match(EMAIL_RE); return m ? m[0].toLowerCase() : ""; };
-function normIN(raw) {
-  let d = digits(raw); if (!d) return "";
-  if (d.length === 14 && d.startsWith("0091")) d = d.slice(4);
-  else if (d.length === 13 && d.startsWith("091")) d = d.slice(3);
-  else if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
-  else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
-  if (d.length !== 10) return "";
-  return /^[6-9]/.test(d) ? "+91 " + d.slice(0, 5) + " " + d.slice(5) : "+91 " + d;
-}
-const isMobile = (n) => { const d = digits(n).slice(-10); return d.length === 10 && /^[6-9]/.test(d); };
-const isEmail = (s) => !!s && new RegExp("^" + EMAIL_RE.source + "$").test(s);
-function reviewOf(l) {
-  const p = [];
-  if (!l.name) p.push("name");
-  if (!isEmail(l.email)) p.push("email");
-  if (l.phone && !/^\+91 \d+/.test(l.phone)) p.push("phone format");
-  if (l.mobile && !/^\+91 \d+/.test(l.mobile)) p.push("mobile format");
-  if (!l.phone && !l.mobile) p.push("no number");
-  return p;
-}
-const newId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-function buildLead(raw, source) {
-  const str = (v) => String(v == null ? "" : v).trim();
-  let phone = normIN(raw.phone) || str(raw.phone), mobile = normIN(raw.mobile) || str(raw.mobile);
-  if (phone && !mobile && isMobile(phone)) { mobile = phone; phone = ""; }
-  if (phone && mobile && phone === mobile) phone = "";
-  return { id: newId(), addedAt: Date.now(), synced: false, name: str(raw.name), email: cleanEmail(raw.email), phone, mobile,
-    company: str(raw.company), designation: str(raw.designation), website: str(raw.website).replace(/\/+$/, "").toLowerCase(),
-    address: str(raw.address).replace(/\s*\n\s*/g, ", "), source };
-}
-function findDup(rec) {
-  const m = digits(rec.mobile).slice(-10);
-  return leads.find((l) => (rec.email && l.email && l.email === rec.email) || (m.length === 10 && digits(l.mobile).slice(-10) === m));
-}
-function rowOf(l) {
-  const p = (n) => String(n).padStart(2, "0"), d = new Date(l.addedAt);
-  return [d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()),
-    l.name || "", l.email || "", l.phone || "", l.mobile || "", l.company || "", l.designation || "", l.website || "", l.address || "",
-    reviewOf(l).length ? "Check: " + reviewOf(l).join(", ") : "", l.source || ""];
-}
-
-/* ---------- Claude ---------- */
-const SYSTEM = "You read photographs of business cards for an Indian sales team and return structured contact data. Copy details exactly as printed; never guess or invent a value. If a field is not on the card, return an empty string. Put landline / office numbers in `phone` and mobile / cell / WhatsApp numbers in `mobile`. If a card has several numbers, put the first landline in `phone` and the first mobile in `mobile`. If you cannot tell which is which, treat a 10-digit number starting with 6, 7, 8 or 9 as a mobile. If the image is not a business card, set `is_business_card` to false.";
-const TOOL = { name: "save_contact", description: "Save the contact details read from the business card.",
-  input_schema: { type: "object", properties: { is_business_card: { type: "boolean" }, name: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, mobile: { type: "string" },
-    company: { type: "string" }, designation: { type: "string" }, website: { type: "string" }, address: { type: "string" } }, required: ["is_business_card", "name", "email", "phone", "mobile"] } };
+const DEFAULTS = { scriptUrl: "", token: "", sheetUrl: "" };
+let settings = { ...DEFAULTS, ...store.get("sb.settings", {}) };
+let sent = store.get("sb.sent", []);          // what the Sheet script answered, newest first (display only)
+let queue = [], working = false, toastTimer = null;
+const newId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const ready = () => !!(settings.scriptUrl && settings.token);
 class AppError extends Error { constructor(msg, fatal) { super(msg); this.fatal = !!fatal; } }
 
+/* ---------- photo -> small JPEG ---------- */
 async function toJpegB64(file) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
   catch (e) {
     bmp = await new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new AppError("Could not open this photo. Try another.")); i.src = u; });
   }
-  const w = bmp.width || bmp.naturalWidth, ht = bmp.height || bmp.naturalHeight, s = Math.min(1, 1600 / Math.max(w, ht));
+  const w = bmp.width || bmp.naturalWidth, ht = bmp.height || bmp.naturalHeight, s = Math.min(1, 1800 / Math.max(w, ht));
   const c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(ht * s);
   c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", 0.9).split(",")[1];
-}
-async function extract(file) {
-  if (!settings.apiKey) throw new AppError("Add your Anthropic API key in Settings first.", true);
-  const b64 = await toJpegB64(file);
-  let res;
-  try {
-    res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": settings.apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify({ model: settings.model || DEFAULTS.model, max_tokens: 1024, system: SYSTEM, tools: [TOOL], tool_choice: { type: "tool", name: "save_contact" },
-        messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } }, { type: "text", text: "Extract the contact details from this business card." }] }] })
-    });
-  } catch (e) { throw new AppError("No internet connection. Check your network and retry."); }
-  if (res.status === 401 || res.status === 403) throw new AppError("The API key was rejected. Check it in Settings.", true);
-  if (res.status === 429) throw new AppError("Too many requests or usage limit reached. Wait a bit, then retry.", true);
-  if (!res.ok) { let m = ""; try { m = (await res.json()).error.message; } catch (e) {} throw new AppError("Claude error " + res.status + (m ? ": " + m : "")); }
-  const data = await res.json();
-  const block = (data.content || []).find((b) => b.type === "tool_use");
-  if (!block) throw new AppError("Claude returned nothing readable. Retry.");
-  return block.input;
+  return c.toDataURL("image/jpeg", 0.85).split(",")[1];
 }
 
-/* ---------- Google Sheet (Apps Script web app) ---------- */
-const sheetReady = () => !!(settings.scriptUrl && settings.token);
-async function postRows(list) {
+/* ---------- send to the Google script ---------- */
+async function send(file) {
+  if (!ready()) throw new AppError("Add the Apps Script URL and secret in Settings first.", true);
+  const image = await toJpegB64(file);
   let res;
-  try {
-    res = await fetch(settings.scriptUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token: settings.token, rows: list.map(rowOf) }) });
-  } catch (e) { throw new AppError("Could not reach the Sheet script. Check the internet and the URL."); }
+  try { res = await fetch(settings.scriptUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token: settings.token, image }) }); }
+  catch (e) { throw new AppError("No internet, or the script URL is wrong. Retry when you are online."); }
   let j = null; try { j = await res.json(); } catch (e) {}
-  if (!j) throw new AppError("The Sheet script did not answer correctly. Redeploy it as a web app for Anyone.");
-  if (!j.ok) throw new AppError(j.error === "bad token" ? "Wrong shared secret for the Sheet script." : "Sheet script error: " + j.error);
+  if (!j) throw new AppError("The Sheet script did not answer correctly. Redeploy it as a web app for Anyone.", true);
+  if (!j.ok) throw new AppError(j.error === "bad token" ? "Wrong shared secret for the Sheet script." : "Sheet script error: " + j.error, j.error === "bad token");
   return j;
-}
-const unsynced = () => leads.filter((l) => !l.synced && (l.name || l.email || l.phone || l.mobile));
-async function syncAll() {
-  const list = unsynced().reverse(); if (!list.length || !sheetReady()) return;
-  $("#btn-sync").disabled = true;
-  try { const j = await postRows(list); list.forEach((l) => (l.synced = true)); saveLeads(); toast("Sheet updated: " + j.added + " added" + (j.duplicates ? ", " + j.duplicates + " already there" : "") + "."); banner(""); }
-  catch (e) { banner(e.message); }
-  $("#btn-sync").disabled = false; render();
 }
 
 /* ---------- queue ---------- */
-async function readCard(it) {
-  it.status = "reading"; renderQueue();
+async function process(it) {
+  it.status = "sending"; renderQueue();
   try {
-    const raw = await extract(it.file);
-    if (raw.is_business_card === false) { it.status = "skip"; it.msg = "Not a business card"; return; }
-    const lead = buildLead(raw, it.file.name || "camera.jpg");
-    const dup = findDup(lead);
-    if (dup) { it.status = "dup"; it.msg = "Already saved" + (dup.name ? " as " + dup.name : ""); return; }
-    leads.unshift(lead); saveLeads();
-    const flags = reviewOf(lead);
-    it.status = flags.length ? "check" : "ok";
-    it.msg = (lead.name || "Unnamed card") + (flags.length ? " · check " + flags.join(", ") : "");
-    if (sheetReady()) {
-      try { const j = await postRows([lead]); lead.synced = true; saveLeads(); it.msg += j.duplicates ? " · already in Sheet" : " · in Sheet"; }
-      catch (e) { it.status = "check"; it.msg += " · not in Sheet yet"; banner(e.message); }
-    }
-  } catch (e) { it.status = "fail"; it.msg = e.message || "Something went wrong."; it.fatal = !!e.fatal; }
+    const j = await send(it.file), l = j.lead || {};
+    const review = j.review || [];
+    it.status = j.duplicate ? "dup" : review.length ? "check" : "ok";
+    it.msg = (l.name || l.email || l.mobile || l.phone || "Card saved") + (j.duplicate ? " · already in Sheet" : review.length ? " · check " + review.join(", ") : "");
+    if (j.ocrError) banner("Photo saved, but the text could not be read: " + j.ocrError);
+    else banner("");
+    if (!j.duplicate) { sent.unshift({ id: it.id, at: Date.now(), name: l.name || "", email: l.email || "", mobile: l.mobile || "", phone: l.phone || "", company: l.company || "", review }); sent = sent.slice(0, 60); store.set("sb.sent", sent); }
+  } catch (e) { it.status = "fail"; it.msg = e.message || "Something went wrong."; it.fatal = !!e.fatal; if (it.fatal) banner(it.msg); }
 }
 async function pump() {
   if (working) return; working = true; renderQueue();
   for (;;) {
     const next = queue.find((q) => q.status === "queued"); if (!next) break;
-    await readCard(next); render();
+    await process(next); render();
     if (next.status === "fail" && next.fatal) break;
   }
   working = false; renderQueue(); render();
@@ -313,86 +208,55 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; 
 function banner(m) { const b = $("#banner"); b.textContent = m || ""; b.hidden = !m; }
 function renderQueue() {
   $("#scan").classList.toggle("busy", working);
-  $("#scan-title").textContent = working ? "Reading cards…" : "Scan a business card";
+  $("#scan-title").textContent = working ? "Sending to your Sheet…" : "Scan a business card";
   const box = $("#queue"); box.replaceChildren();
-  const label = { queued: ["Waiting", ""], reading: ["Reading", "live"], ok: ["Added", "ok"], check: ["Added", "warn"], dup: ["Duplicate", ""], skip: ["Skipped", ""], fail: ["Failed", "crit"] };
+  const label = { queued: ["Waiting", ""], sending: ["Sending", "live"], ok: ["In Sheet", "ok"], check: ["In Sheet", "warn"], dup: ["Duplicate", ""], fail: ["Failed", "crit"] };
   for (const it of [...queue].reverse().slice(0, 6)) {
     const l = label[it.status];
     box.append(h("div", { class: "q" }, h("img", { src: it.url, alt: "" }),
-      h("div", {}, h("div", { class: "t", text: it.msg || it.file.name || "Photo" }), it.status === "fail" ? h("div", { class: "m", text: "Tap Retry after fixing the problem" }) : null),
+      h("div", {}, h("div", { class: "t", text: it.msg || it.file.name || "Photo" }), it.status === "fail" && !it.fatal ? h("div", { class: "m", text: "Tap Retry when you are online" }) : null),
       h("div", { style: "display:flex;gap:6px;align-items:center" }, h("span", { class: "pill " + l[1], text: l[0] }),
         it.status === "fail" ? h("button", { class: "btn small", type: "button", text: "Retry", onclick: () => { it.status = "queued"; it.msg = ""; pump(); } }) : null)));
   }
 }
 function render() {
-  $("#count").textContent = String(leads.length); $("#count-lbl").textContent = leads.length === 1 ? "lead" : "leads";
-  const n = leads.filter((l) => reviewOf(l).length).length, pc = $("#pill-check"); pc.hidden = !n; pc.textContent = n + " to check";
-  const u = sheetReady() ? unsynced().length : 0, sb = $("#btn-sync"); sb.hidden = !u; sb.textContent = "Sync " + u + " to Sheet";
+  $("#count").textContent = String(sent.length); $("#count-lbl").textContent = sent.length === 1 ? "card sent" : "cards sent";
+  const n = sent.filter((l) => l.review && l.review.length).length, pc = $("#pill-check"); pc.hidden = !n; pc.textContent = n + " to check in Sheet";
   const sh = $("#btn-sheet"); sh.hidden = !settings.sheetUrl; if (settings.sheetUrl) sh.href = settings.sheetUrl;
-  $("#btn-copy").disabled = !leads.length;
   const box = $("#list"); box.replaceChildren();
-  const q = filterQ.trim().toLowerCase();
-  const rows = leads.filter((l) => !q || [l.name, l.email, l.phone, l.mobile, l.company, l.designation].some((v) => String(v || "").toLowerCase().includes(q)));
-  if (!leads.length) { box.append(h("div", { class: "empty", text: "No cards yet. Tap Take photo to scan your first one." })); return; }
-  if (!rows.length) { box.append(h("div", { class: "empty", text: "No leads match this search." })); return; }
-  for (const l of rows) {
-    const fl = reviewOf(l);
-    box.append(h("button", { class: "lead" + (fl.length ? " flag" : ""), type: "button", onclick: () => openEdit(l) },
-      h("div", { class: "n", text: l.name || "No name" }),
-      (l.company || l.designation) ? h("div", { class: "c", text: [l.company, l.designation].filter(Boolean).join(" · ") }) : null,
+  if (!sent.length) { box.append(h("div", { class: "empty", text: "No cards yet. Tap Take photo to scan your first one." })); return; }
+  for (const l of sent) {
+    const fl = l.review || [];
+    box.append(h("div", { class: "lead" + (fl.length ? " flag" : "") },
+      h("div", { class: "n", text: l.name || "Name not read" }),
+      l.company ? h("div", { class: "c", text: l.company }) : null,
       l.email ? h("div", { class: "f", text: l.email }) : null,
       l.mobile ? h("div", { class: "f", text: "M " + l.mobile }) : null,
       l.phone ? h("div", { class: "f", text: "P " + l.phone }) : null,
-      h("div", { class: "row" }, fl.length ? h("span", { class: "pill warn", text: "Check: " + fl.join(", ") }) : null,
-        sheetReady() ? h("span", { class: "pill " + (l.synced ? "ok" : ""), text: l.synced ? "In Sheet" : "Not in Sheet" }) : null)));
+      fl.length ? h("div", { class: "row" }, h("span", { class: "pill warn", text: "Check: " + fl.join(", ") })) : null));
   }
 }
 
-/* ---------- dialogs ---------- */
-function openEdit(l) {
-  editing = l; const f = $("#form-edit");
-  for (const k of ["name", "email", "phone", "mobile", "company", "designation", "website"]) f.elements[k].value = l[k] || "";
-  $("#dlg-edit").showModal();
-}
-$("#form-edit").addEventListener("submit", (e) => {
-  if (!editing) return; const f = e.target;
-  const v = (k) => f.elements[k].value.trim();
-  editing.name = v("name"); editing.email = cleanEmail(v("email")) || v("email").toLowerCase();
-  editing.phone = normIN(v("phone")) || v("phone"); editing.mobile = normIN(v("mobile")) || v("mobile");
-  editing.company = v("company"); editing.designation = v("designation"); editing.website = v("website").replace(/\/+$/, "").toLowerCase();
-  saveLeads(); editing = null; render();
-});
-$("#edit-cancel").addEventListener("click", () => { editing = null; $("#dlg-edit").close(); });
-$("#edit-del").addEventListener("click", () => { if (!editing) return; const g = editing; leads = leads.filter((x) => x.id !== g.id); saveLeads(); editing = null; $("#dlg-edit").close(); render(); toast("Removed " + (g.name || "lead") + " from this phone. Any Sheet row stays."); });
-$("#btn-settings").addEventListener("click", () => { const f = $("#form-settings"); for (const k of Object.keys(DEFAULTS)) f.elements[k].value = settings[k] || ""; $("#settings-msg").textContent = "The key and secret are stored only on this phone."; $("#dlg-settings").showModal(); });
+/* ---------- settings ---------- */
+$("#btn-settings").addEventListener("click", () => { const f = $("#form-settings"); for (const k of Object.keys(DEFAULTS)) f.elements[k].value = settings[k] || ""; $("#settings-msg").textContent = "Stored only on this phone. No API key is needed."; $("#dlg-settings").showModal(); });
 $("#form-settings").addEventListener("submit", (e) => {
   const f = e.target; for (const k of Object.keys(DEFAULTS)) settings[k] = f.elements[k].value.trim();
-  if (!settings.model) settings.model = DEFAULTS.model;
-  store.set("cl.settings", settings); setupBanner(); render();
+  store.set("sb.settings", settings); setupBanner(); render();
 });
 $("#set-close").addEventListener("click", () => $("#dlg-settings").close());
 $("#set-test").addEventListener("click", async () => {
   const f = $("#form-settings"), msg = $("#settings-msg"), url = f.elements.scriptUrl.value.trim(), tok = f.elements.token.value.trim();
   if (!url || !tok) { msg.textContent = "Fill in the Apps Script URL and the shared secret first."; return; }
   msg.textContent = "Testing…";
-  try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(tok)); const j = await r.json(); msg.textContent = j.ok ? "Connected to sheet tab: " + j.sheet : "Script says: " + j.error; }
-  catch (e) { msg.textContent = "Could not reach the script. Check the URL and that it is deployed for Anyone."; }
+  try {
+    const r = await fetch(url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(tok)); const j = await r.json();
+    msg.textContent = !j.ok ? "Script says: " + j.error : "Connected to sheet tab: " + j.sheet + (j.ocr ? ". Text reading is on." : ". Text reading is OFF: in Apps Script add Services > Drive API.");
+  } catch (e) { msg.textContent = "Could not reach the script. Check the URL and that it is deployed for Anyone."; }
 });
 
 /* ---------- wiring ---------- */
 for (const id of ["#cam", "#gal"]) $(id).addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
-$("#search").addEventListener("input", (e) => { filterQ = e.target.value; render(); });
-$("#btn-sync").addEventListener("click", syncAll);
-$("#btn-copy").addEventListener("click", async () => {
-  const head = ["Added On", "Name", "Email", "Phone (+91)", "Mobile (+91)", "Company", "Designation", "Website", "Address", "Needs Review", "Source File"];
-  const tsv = [head, ...[...leads].reverse().map(rowOf)].map((r) => r.map((v) => String(v).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
-  try { await navigator.clipboard.writeText(tsv); toast("Copied " + leads.length + " rows. Paste into Sheets or Excel."); } catch (e) { toast("Copy was blocked on this phone."); }
-});
-function setupBanner() {
-  if (!settings.apiKey) banner("Add your Anthropic API key in Settings to start scanning.");
-  else if (!sheetReady()) banner("Sheet not connected yet. Cards are saved on this phone; add the Apps Script URL in Settings to send them to your Google Sheet.");
-  else banner("");
-}
+function setupBanner() { banner(ready() ? "" : "Open Settings and add your Google Apps Script URL and secret, then you can start scanning."); }
 setupBanner(); renderQueue(); render();
 </script>
 </body>
