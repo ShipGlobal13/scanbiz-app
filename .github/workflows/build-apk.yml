@@ -43,7 +43,13 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          for attempt in 1 2 3 4; do
+            ./gradlew assembleDebug && exit 0
+            echo "Build attempt $attempt failed (often a temporary download limit). Waiting before retry..."
+            sleep $((attempt * 40))
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
