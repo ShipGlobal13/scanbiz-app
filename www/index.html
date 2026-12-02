@@ -112,6 +112,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 
 <dialog id="dlg-settings"><form method="dialog" class="dlg" id="form-settings">
   <h2>Settings</h2>
+  <label>Your name (shown in the Sheet as "Uploaded By")<input name="uploader" autocomplete="name" placeholder="e.g. Vipin Kumar"></label>
   <label>Google Apps Script web app URL<input name="scriptUrl" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/.../exec"></label>
   <label>Shared secret (same as in the script)<input name="token" type="password" autocomplete="off" autocapitalize="off"></label>
   <label>Google Sheet link (for the Open button)<input name="sheetUrl" inputmode="url" autocomplete="off" autocapitalize="off"></label>
@@ -142,12 +143,12 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked: the Sheet is the real record */ } }
 };
-const DEFAULTS = { scriptUrl: "", token: "", sheetUrl: "" };
+const DEFAULTS = { uploader: "", scriptUrl: "", token: "", sheetUrl: "" };
 let settings = { ...DEFAULTS, ...store.get("sb.settings", {}) };
 let sent = store.get("sb.sent", []);          // what the Sheet script answered, newest first (display only)
 let queue = [], working = false, toastTimer = null;
 const newId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const ready = () => !!(settings.scriptUrl && settings.token);
+const ready = () => !!(settings.uploader && settings.scriptUrl && settings.token);
 class AppError extends Error { constructor(msg, fatal) { super(msg); this.fatal = !!fatal; } }
 
 /* ---------- photo -> small JPEG ---------- */
@@ -165,10 +166,10 @@ async function toJpegB64(file) {
 
 /* ---------- send to the Google script ---------- */
 async function send(file) {
-  if (!ready()) throw new AppError("Add the Apps Script URL and secret in Settings first.", true);
+  if (!ready()) throw new AppError("Add your name, the Apps Script URL and the secret in Settings first.", true);
   const image = await toJpegB64(file);
   let res;
-  try { res = await fetch(settings.scriptUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token: settings.token, image }) }); }
+  try { res = await fetch(settings.scriptUrl, { method: "POST", headers: { "content-type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token: settings.token, uploader: settings.uploader, image }) }); }
   catch (e) { throw new AppError("No internet, or the script URL is wrong. Retry when you are online."); }
   let j = null; try { j = await res.json(); } catch (e) {}
   if (!j) throw new AppError("The Sheet script did not answer correctly. Redeploy it as a web app for Anyone.", true);
@@ -256,7 +257,7 @@ $("#set-test").addEventListener("click", async () => {
 
 /* ---------- wiring ---------- */
 for (const id of ["#cam", "#gal"]) $(id).addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
-function setupBanner() { banner(ready() ? "" : "Open Settings and add your Google Apps Script URL and secret, then you can start scanning."); }
+function setupBanner() { banner(ready() ? "" : "Open Settings and add your name, the Google Apps Script URL and the secret, then you can start scanning."); }
 setupBanner(); renderQueue(); render();
 </script>
 </body>

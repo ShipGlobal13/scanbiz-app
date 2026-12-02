@@ -5,7 +5,7 @@
  *   1. saves the photo in your Drive (folder "ScanBiz Cards"),
  *   2. reads the text off it with Google's own free OCR,
  *   3. picks out name, email, phone, mobile (+91), company, designation, website, address,
- *   4. adds one row to the "Leads" tab.
+ *   4. adds one row to the "Leads" tab, including who uploaded it (the name set in the app).
  *
  * ONE-TIME SETUP
  *   a. Open your "Card Leads" sheet -> Extensions -> Apps Script -> paste this whole file.
@@ -17,7 +17,7 @@
 const SECRET = "CHANGE-THIS-TO-A-LONG-RANDOM-TEXT";
 const SHEET_NAME = "Leads";
 const FOLDER_NAME = "ScanBiz Cards";
-const HEADERS = ["Added On", "Name", "Email", "Phone (+91)", "Mobile (+91)", "Company", "Designation", "Website", "Address", "Needs Review", "Photo", "Card Text"];
+const HEADERS = ["Added On", "Name", "Email", "Phone (+91)", "Mobile (+91)", "Company", "Designation", "Website", "Address", "Needs Review", "Photo", "Card Text", "Uploaded By"];
 
 /* ---------------- web app entry points ---------------- */
 
@@ -60,7 +60,8 @@ function doPost(e) {
           lead.name, lead.email, lead.phone, lead.mobile, lead.company, lead.designation, lead.website, lead.address,
           review.length ? "Check: " + review.join(", ") : "",
           photo.getUrl(),
-          text.replace(/\s*\n\s*/g, " | ").slice(0, 1500)
+          text.replace(/\s*\n\s*/g, " | ").slice(0, 1500),
+          String(body.uploader || "").trim().slice(0, 80)
         ].map(String);
         const r = sh.getRange(sh.getLastRow() + 1, 1, 1, HEADERS.length);
         r.setNumberFormat("@"); // plain text: keeps +91 numbers intact
@@ -223,7 +224,7 @@ function sheet_() {
   const sh = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
   const head = sh.getRange(1, 1, 1, HEADERS.length);
   const cur = head.getValues()[0];
-  if (cur.join("") === "" || cur[10] !== "Photo" || cur[11] !== "Card Text") head.setValues([HEADERS]);
+  if (cur.join("") === "" || cur[10] !== "Photo" || cur[11] !== "Card Text" || cur[12] !== "Uploaded By") head.setValues([HEADERS]);
   return sh;
 }
 
